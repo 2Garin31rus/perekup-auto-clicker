@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.content.Context
 import android.graphics.Path
+import android.graphics.Rect
 import android.os.Handler
 import android.os.Looper
 import android.view.accessibility.AccessibilityEvent
@@ -34,7 +35,7 @@ class ClickerAccessibilityService : AccessibilityService() {
         if (event == null) return
         if (calibrationArmed && event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED) {
             val source = event.source
-            val rect = android.graphics.Rect()
+            val rect = Rect()
             source?.getBoundsInScreen(rect)
             if (rect.width() > 0 && rect.height() > 0) {
                 setTarget(applicationContext, rect.exactCenterX(), rect.exactCenterY())
