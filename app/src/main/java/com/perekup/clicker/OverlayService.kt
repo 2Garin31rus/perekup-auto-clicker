@@ -21,12 +21,25 @@ import kotlin.math.abs
 class OverlayService : Service() {
 
     private var windowManager: WindowManager? = null
-    private var panelView: LinearLayout? = null
+    private var panelView: View? = null
     private var captureView: View? = null
     private var statusText: TextView? = null
     private var toggleBtn: Button? = null
     private var isRunning = false
+    private var isMinimized = false
     private var isCapturing = false
+
+    private val panelParams = WindowManager.LayoutParams(
+        WindowManager.LayoutParams.WRAP_CONTENT,
+        WindowManager.LayoutParams.WRAP_CONTENT,
+        WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+        PixelFormat.TRANSLUCENT
+    ).apply {
+        gravity = Gravity.TOP or Gravity.START
+        x = 24
+        y = 260
+    }
 
     private val uiHandler = Handler(Looper.getMainLooper())
     private val statusUpdater = object : Runnable {
@@ -38,114 +51,170 @@ class OverlayService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
-    @SuppressLint("ClickableViewAccessibility")
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) {
+            ClickerAccessibilityService.setRunning(false)
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        return START_STICKY
+    }
+
     override fun onCreate() {
         super.onCreate()
+        isActive = true
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+        renderPanel()
+        uiHandler.post(statusUpdater)
+    }
 
-        val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
-            PixelFormat.TRANSLUCENT
-        ).apply {
-            gravity = Gravity.TOP or Gravity.START
-            x = 24
-            y = 260
-        }
+    @SuppressLint("ClickableViewAccessibility")
+    private fun renderPanel() {
+        removePanelView()
 
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(16, 12, 16, 12)
-            setBackgroundColor(Color.parseColor("#E6181A1F"))
-        }
+        val dragListener = createDragListener()
 
-        val dragHandle = TextView(this).apply {
-            text = "☰ Perekup"
-            setTextColor(Color.WHITE)
-            textSize = 12f
-            setPadding(4, 0, 4, 4)
-        }
+        val view: View = if (isMinimized) {
+            TextView(this).apply {
+                text = "Perekup"
+                setTextColor(Color.WHITE)
+                textSize = 12f
+                setPadding(22, 14, 22, 14)
+                setBackgroundColor(Color.parseColor("#E60F766E"))
+                setOnTouchListener(dragListener)
+                setOnClickListener {
+                    isMinimized = false
+                    renderPanel()
+                    refreshStatus()
+                }
+            }
+        } else {
+            LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(16, 12, 16, 12)
+                setBackgroundColor(Color.parseColor("#E6181A1F"))
 
-        statusText = TextView(this).apply {
-            text = "SVC:OFF | Цель: нет | Тапов: 0"
-            setTextColor(Color.parseColor("#A5F3FC"))
-            textSize = 11f
-            setPadding(4, 0, 4, 8)
-        }
+                val header = LinearLayout(this@OverlayService).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(4, 0, 4, 4)
+                }
 
-        toggleBtn = Button(this).apply {
-            text = "Старт"
-            setOnClickListener {
-                isRunning = !isRunning
-                text = if (isRunning) "Пауза" else "Старт"
-                ClickerAccessibilityService.setRunning(isRunning)
-                refreshStatus()
+                val dragHandle = TextView(this@OverlayService).apply {
+                    text = "☰ Perekup"
+                    setTextColor(Color.WHITE)
+                    textSize = 12f
+                    setOnTouchListener(dragListener)
+                }
+
+                val minimizeBtn = Button(this@OverlayService).apply {
+                    text = "—"
+                    textSize = 12f
+                    setPadding(18, 2, 18, 2)
+                    setOnClickListener {
+                        isMinimized = true
+                        renderPanel()
+                    }
+                }
+
+                val hideBtn = Button(this@OverlayService).apply {
+                    text = "✕"
+                    textSize = 12f
+                    setPadding(18, 2, 18, 2)
+                    setOnClickListener {
+                        ClickerAccessibilityService.setRunning(false)
+                        stopSelf()
+                    }
+                }
+
+                header.addView(dragHandle)
+                header.addView(minimizeBtn)
+                header.addView(hideBtn)
+
+                statusText = TextView(this@OverlayService).apply {
+                    text = "SVC:OFF | Цель: нет | Тапов: 0"
+                    setTextColor(Color.parseColor("#A5F3FC"))
+                    textSize = 11f
+                    setPadding(4, 0, 4, 8)
+                    setOnTouchListener(dragListener)
+                }
+
+                toggleBtn = Button(this@OverlayService).apply {
+                    text = if (isRunning) "Пауза" else "Старт"
+                    setOnClickListener {
+                        isRunning = !isRunning
+                        text = if (isRunning) "Пауза" else "Старт"
+                        ClickerAccessibilityService.setRunning(isRunning)
+                        refreshStatus()
+                    }
+                }
+
+                val calibrateBtn = Button(this@OverlayService).apply {
+                    text = "Задать точку"
+                    setOnClickListener {
+                        isRunning = false
+                        toggleBtn?.text = "Старт"
+                        ClickerAccessibilityService.setRunning(false)
+                        openCaptureOverlay()
+                        refreshStatus()
+                    }
+                }
+
+                val testTapBtn = Button(this@OverlayService).apply {
+                    text = "Тест тап"
+                    setOnClickListener {
+                        ClickerAccessibilityService.testTap()
+                        refreshStatus()
+                    }
+                }
+
+                addView(header)
+                addView(statusText)
+                addView(toggleBtn)
+                addView(calibrateBtn)
+                addView(testTapBtn)
             }
         }
 
-        val calibrateBtn = Button(this).apply {
-            text = "Задать точку"
-            setOnClickListener {
-                isRunning = false
-                toggleBtn?.text = "Старт"
-                ClickerAccessibilityService.setRunning(false)
-                openCaptureOverlay()
-                refreshStatus()
-            }
-        }
+        panelView = view
+        windowManager?.addView(panelView, panelParams)
+        refreshStatus()
+    }
 
-        val testTapBtn = Button(this).apply {
-            text = "Тест тап"
-            setOnClickListener {
-                ClickerAccessibilityService.testTap()
-                refreshStatus()
-            }
-        }
-
+    @SuppressLint("ClickableViewAccessibility")
+    private fun createDragListener(): View.OnTouchListener {
         var startRawX = 0f
         var startRawY = 0f
         var startX = 0
         var startY = 0
         var moved = false
 
-        val dragListener = View.OnTouchListener { _, event ->
+        return View.OnTouchListener { _, event ->
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
                     startRawX = event.rawX
                     startRawY = event.rawY
-                    startX = params.x
-                    startY = params.y
+                    startX = panelParams.x
+                    startY = panelParams.y
                     moved = false
-                    true
+                    false
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val dx = (event.rawX - startRawX).toInt()
                     val dy = (event.rawY - startRawY).toInt()
                     if (abs(dx) > 8 || abs(dy) > 8) moved = true
-                    params.x = (startX + dx).coerceAtLeast(0)
-                    params.y = (startY + dy).coerceAtLeast(0)
-                    windowManager?.updateViewLayout(root, params)
-                    true
+                    panelParams.x = (startX + dx).coerceAtLeast(0)
+                    panelParams.y = (startY + dy).coerceAtLeast(0)
+                    try {
+                        windowManager?.updateViewLayout(panelView, panelParams)
+                    } catch (_: Exception) {
+                    }
+                    moved
                 }
                 MotionEvent.ACTION_UP -> moved
                 else -> false
             }
         }
-
-        dragHandle.setOnTouchListener(dragListener)
-        statusText?.setOnTouchListener(dragListener)
-
-        root.addView(dragHandle)
-        root.addView(statusText)
-        root.addView(toggleBtn)
-        root.addView(calibrateBtn)
-        root.addView(testTapBtn)
-
-        panelView = root
-        windowManager?.addView(panelView, params)
-        uiHandler.post(statusUpdater)
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -213,7 +282,20 @@ class OverlayService : Service() {
         isCapturing = false
     }
 
+    private fun removePanelView() {
+        panelView?.let {
+            try {
+                windowManager?.removeView(it)
+            } catch (_: Exception) {
+            }
+        }
+        panelView = null
+        statusText = null
+        toggleBtn = null
+    }
+
     private fun refreshStatus() {
+        if (isMinimized) return
         val svc = if (ClickerAccessibilityService.isServiceConnected()) "SVC:OK" else "SVC:OFF"
         val target = ClickerAccessibilityService.getTargetSummary()
         val taps = ClickerAccessibilityService.getTapCount()
@@ -223,14 +305,16 @@ class OverlayService : Service() {
     }
 
     override fun onDestroy() {
+        isActive = false
         uiHandler.removeCallbacks(statusUpdater)
         closeCaptureOverlay()
-        panelView?.let {
-            try {
-                windowManager?.removeView(it)
-            } catch (_: Exception) {
-            }
-        }
+        removePanelView()
         super.onDestroy()
+    }
+
+    companion object {
+        const val ACTION_STOP = "com.perekup.clicker.ACTION_STOP"
+        @Volatile var isActive: Boolean = false
+            private set
     }
 }
