@@ -1,21 +1,41 @@
 package com.perekup.clicker
 
+import android.annotation.SuppressLint
 import android.app.Service
 import android.content.Intent
+import android.graphics.Color
 import android.graphics.PixelFormat
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
 import android.view.WindowManager
 import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.TextView
+import kotlin.math.abs
 
 class OverlayService : Service() {
 
     private var windowManager: WindowManager? = null
-    private var floatingButton: Button? = null
+    private var panelView: LinearLayout? = null
+    private var statusText: TextView? = null
+    private var toggleBtn: Button? = null
     private var isRunning = false
+
+    private val uiHandler = Handler(Looper.getMainLooper())
+    private val statusUpdater = object : Runnable {
+        override fun run() {
+            refreshStatus()
+            uiHandler.postDelayed(this, 700L)
+        }
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    @SuppressLint("ClickableViewAccessibility")
     override fun onCreate() {
         super.onCreate()
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
@@ -28,24 +48,119 @@ class OverlayService : Service() {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = 40
-            y = 320
+            x = 24
+            y = 260
         }
 
-        floatingButton = Button(this).apply {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(16, 12, 16, 12)
+            setBackgroundColor(Color.parseColor("#D9181A1F"))
+        }
+
+        val dragHandle = TextView(this).apply {
+            text = "☰ Perekup"
+            setTextColor(Color.WHITE)
+            textSize = 12f
+            setPadding(4, 0, 4, 6)
+        }
+
+        statusText = TextView(this).apply {
+            text = "Цель: не задана | Тапов: 0"
+            setTextColor(Color.parseColor("#A5F3FC"))
+            textSize = 11f
+            setPadding(4, 0, 4, 8)
+        }
+
+        toggleBtn = Button(this).apply {
             text = "Старт"
             setOnClickListener {
                 isRunning = !isRunning
-                text = if (isRunning) "Работа..." else "Старт"
+                text = if (isRunning) "Пауза" else "Старт"
                 ClickerAccessibilityService.setRunning(isRunning)
+                refreshStatus()
             }
         }
 
-        windowManager?.addView(floatingButton, params)
+        val calibrateBtn = Button(this).apply {
+            text = "Задать точку"
+            setOnClickListener {
+                isRunning = false
+                toggleBtn?.text = "Старт"
+                ClickerAccessibilityService.setRunning(false)
+                ClickerAccessibilityService.armCalibration(this@OverlayService)
+                refreshStatus()
+            }
+        }
+
+        val testTapBtn = Button(this).apply {
+            text = "Тест тап"
+            setOnClickListener {
+                ClickerAccessibilityService.testTap()
+                refreshStatus()
+            }
+        }
+
+        var startRawX = 0f
+        var startRawY = 0f
+        var startX = 0
+        var startY = 0
+        var moved = false
+
+        val dragListener = View.OnTouchListener { _, event ->
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    startRawX = event.rawX
+                    startRawY = event.rawY
+                    startX = params.x
+                    startY = params.y
+                    moved = false
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = (event.rawX - startRawX).toInt()
+                    val dy = (event.rawY - startRawY).toInt()
+                    if (abs(dx) > 8 || abs(dy) > 8) moved = true
+                    params.x = (startX + dx).coerceAtLeast(0)
+                    params.y = (startY + dy).coerceAtLeast(0)
+                    windowManager?.updateViewLayout(root, params)
+                    true
+                }
+                MotionEvent.ACTION_UP -> moved
+                else -> false
+            }
+        }
+
+        dragHandle.setOnTouchListener(dragListener)
+        statusText?.setOnTouchListener(dragListener)
+
+        root.addView(dragHandle)
+        root.addView(statusText)
+        root.addView(toggleBtn)
+        root.addView(calibrateBtn)
+        root.addView(testTapBtn)
+
+        panelView = root
+        windowManager?.addView(panelView, params)
+        uiHandler.post(statusUpdater)
+    }
+
+    private fun refreshStatus() {
+        val target = ClickerAccessibilityService.getTargetSummary()
+        val taps = ClickerAccessibilityService.getTapCount()
+        val state = if (ClickerAccessibilityService.isCalibrationArmed()) {
+            "Тапните по кнопке игры..."
+        } else if (isRunning) {
+            "Работа"
+        } else {
+            "Пауза"
+        }
+        statusText?.text = "$state | $target | Тапов: $taps"
     }
 
     override fun onDestroy() {
-        floatingButton?.let { windowManager?.removeView(it) }
+        uiHandler.removeCallbacks(statusUpdater)
+        panelView?.let { windowManager?.removeView(it) }
         super.onDestroy()
     }
 }
