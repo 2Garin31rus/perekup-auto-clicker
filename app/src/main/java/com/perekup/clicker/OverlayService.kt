@@ -13,6 +13,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.Button
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import kotlin.math.abs
@@ -21,15 +22,17 @@ class OverlayService : Service() {
 
     private var windowManager: WindowManager? = null
     private var panelView: LinearLayout? = null
+    private var captureView: View? = null
     private var statusText: TextView? = null
     private var toggleBtn: Button? = null
     private var isRunning = false
+    private var isCapturing = false
 
     private val uiHandler = Handler(Looper.getMainLooper())
     private val statusUpdater = object : Runnable {
         override fun run() {
             refreshStatus()
-            uiHandler.postDelayed(this, 700L)
+            uiHandler.postDelayed(this, 500L)
         }
     }
 
@@ -55,18 +58,18 @@ class OverlayService : Service() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(16, 12, 16, 12)
-            setBackgroundColor(Color.parseColor("#D9181A1F"))
+            setBackgroundColor(Color.parseColor("#E6181A1F"))
         }
 
         val dragHandle = TextView(this).apply {
             text = "☰ Perekup"
             setTextColor(Color.WHITE)
             textSize = 12f
-            setPadding(4, 0, 4, 6)
+            setPadding(4, 0, 4, 4)
         }
 
         statusText = TextView(this).apply {
-            text = "Цель: не задана | Тапов: 0"
+            text = "SVC:OFF | Цель: нет | Тапов: 0"
             setTextColor(Color.parseColor("#A5F3FC"))
             textSize = 11f
             setPadding(4, 0, 4, 8)
@@ -88,7 +91,7 @@ class OverlayService : Service() {
                 isRunning = false
                 toggleBtn?.text = "Старт"
                 ClickerAccessibilityService.setRunning(false)
-                ClickerAccessibilityService.armCalibration(this@OverlayService)
+                openCaptureOverlay()
                 refreshStatus()
             }
         }
@@ -145,22 +148,89 @@ class OverlayService : Service() {
         uiHandler.post(statusUpdater)
     }
 
+    @SuppressLint("ClickableViewAccessibility")
+    private fun openCaptureOverlay() {
+        if (isCapturing) return
+        isCapturing = true
+
+        val captureParams = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            PixelFormat.TRANSLUCENT
+        )
+
+        val container = FrameLayout(this).apply {
+            setBackgroundColor(Color.parseColor("#55000000"))
+        }
+
+        val hint = TextView(this).apply {
+            text = "ТАПНИТЕ ПО КНОПКЕ «ВЫЙТИ НА СМЕНУ»"
+            setTextColor(Color.WHITE)
+            textSize = 15f
+            setBackgroundColor(Color.parseColor("#DD0F766E"))
+            setPadding(24, 18, 24, 18)
+            gravity = Gravity.CENTER
+        }
+        container.addView(
+            hint,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP
+            )
+        )
+
+        container.setOnTouchListener { _, event ->
+            if (event.action == MotionEvent.ACTION_UP) {
+                ClickerAccessibilityService.setTargetFromOverlay(
+                    this@OverlayService,
+                    event.rawX,
+                    event.rawY
+                )
+                closeCaptureOverlay()
+                refreshStatus()
+                true
+            } else {
+                true
+            }
+        }
+
+        captureView = container
+        windowManager?.addView(captureView, captureParams)
+    }
+
+    private fun closeCaptureOverlay() {
+        captureView?.let {
+            try {
+                windowManager?.removeView(it)
+            } catch (_: Exception) {
+            }
+        }
+        captureView = null
+        isCapturing = false
+    }
+
     private fun refreshStatus() {
+        val svc = if (ClickerAccessibilityService.isServiceConnected()) "SVC:OK" else "SVC:OFF"
         val target = ClickerAccessibilityService.getTargetSummary()
         val taps = ClickerAccessibilityService.getTapCount()
-        val state = if (ClickerAccessibilityService.isCalibrationArmed()) {
-            "Тапните по кнопке игры..."
-        } else if (isRunning) {
-            "Работа"
-        } else {
-            "Пауза"
-        }
-        statusText?.text = "$state | $target | Тапов: $taps"
+        val last = ClickerAccessibilityService.getLastGestureStatus()
+        val mode = if (isCapturing) "КАЛИБРОВКА" else if (isRunning) "РАБОТА" else "ПАУЗА"
+        statusText?.text = "$mode | $svc | $last | Цель:$target | Тапов:$taps"
     }
 
     override fun onDestroy() {
         uiHandler.removeCallbacks(statusUpdater)
-        panelView?.let { windowManager?.removeView(it) }
+        closeCaptureOverlay()
+        panelView?.let {
+            try {
+                windowManager?.removeView(it)
+            } catch (_: Exception) {
+            }
+        }
         super.onDestroy()
     }
 }
