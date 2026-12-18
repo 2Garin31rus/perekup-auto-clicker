@@ -36,7 +36,7 @@ class OverlayService : Service() {
             text = "Старт"
             setOnClickListener {
                 isRunning = !isRunning
-                text = if (isRunning) "Пауза" else "Старт"
+                text = if (isRunning) "Работа..." else "Старт"
                 ClickerAccessibilityService.setRunning(isRunning)
             }
         }
