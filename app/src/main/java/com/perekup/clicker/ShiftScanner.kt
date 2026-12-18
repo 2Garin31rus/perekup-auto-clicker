@@ -19,7 +19,7 @@ class ShiftScanner {
             val lower = text.lowercase()
             lower.contains("вы на смене") ||
                 lower.contains("на смене") ||
-                lower.contains("осталось") && lower.contains("мин")
+                (lower.contains("осталось") && lower.contains("мин"))
         }
     }
 
@@ -97,7 +97,9 @@ class ShiftScanner {
     }
 
     private fun hasMoneyMarker(lower: String): Boolean {
-        return lower.contains("₽") || lower.contains("руб") || Regex("""\b\d{2,6}\s?р\b""").containsMatchIn(lower)
+        return lower.contains("₽") ||
+            lower.contains("руб") ||
+            Regex("""\b\d{2,6}\s?р\b""").containsMatchIn(lower)
     }
 
     private fun extractMaxPayout(text: String): Int {
