@@ -1,1 +1,4 @@
-
+<resources>
+    <string name="app_name">Perekup Clicker</string>
+    <string name="accessibility_desc">Служба для выполнения нажатий в игре и прохождения капчи</string>
+</resources>
