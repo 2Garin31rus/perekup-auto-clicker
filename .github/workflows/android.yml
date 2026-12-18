@@ -8,6 +8,9 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
     steps:
       - uses: actions/checkout@v4
 
@@ -30,8 +33,10 @@ jobs:
       - name: Build Debug APK
         run: ./gradlew assembleDebug
 
-      - name: Upload APK Artifact
-        uses: actions/upload-artifact@v4
+      - name: Publish APK to Releases
+        uses: softprops/action-gh-release@v2
         with:
-          name: perekup-clicker-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          tag_name: latest-debug
+          name: Latest Debug APK
+          files: app/build/outputs/apk/debug/app-debug.apk
+          make_latest: true
