@@ -43,7 +43,6 @@ class ClickerAccessibilityService : AccessibilityService() {
         val now = System.currentTimeMillis()
         if (now - lastTapAtMs < 1200L) return
 
-        // 1. Высший приоритет: окно капчи
         val captchaCode = captchaSolver.detectAndReadCodeStub()
         if (captchaCode != null) {
             val taps = captchaSolver.mapKeypadTapsStub(captchaCode)
@@ -54,10 +53,8 @@ class ClickerAccessibilityService : AccessibilityService() {
 
         val root = rootInActiveWindow ?: return
 
-        // 2. Если смена уже активна — ждём
         if (shiftScanner.isWorking(root)) return
 
-        // 3. Иначе выбираем самую выгодную доступную смену
         val bestShift = shiftScanner.findBestAvailableShiftButton(root)
         if (bestShift != null) {
             tap(bestShift.x, bestShift.y)
