@@ -13,6 +13,8 @@ class ClickerAccessibilityService : AccessibilityService() {
     private val captchaSolver = CaptchaSolver()
     private val shiftScanner = ShiftScanner()
 
+    private var lastTapAtMs: Long = 0L
+
     private val loopRunnable = object : Runnable {
         override fun run() {
             if (isRunning) {
@@ -38,21 +40,28 @@ class ClickerAccessibilityService : AccessibilityService() {
     }
 
     private fun tick() {
-        // 1. Высший приоритет: проверка окна «Проверка: вы не бот?»
-        // 2. Если активна смена («Вы на смене») — ждём
-        // 3. Иначе выбираем самую оплачиваемую доступную должность и нажимаем
+        val now = System.currentTimeMillis()
+        if (now - lastTapAtMs < 1200L) return
+
+        // 1. Высший приоритет: окно капчи
         val captchaCode = captchaSolver.detectAndReadCodeStub()
         if (captchaCode != null) {
             val taps = captchaSolver.mapKeypadTapsStub(captchaCode)
             taps.forEach { (x, y) -> tap(x, y) }
+            lastTapAtMs = System.currentTimeMillis()
             return
         }
 
-        if (shiftScanner.isWorkingStub()) return
+        val root = rootInActiveWindow ?: return
 
-        val bestButton = shiftScanner.findBestAvailableShiftButtonStub()
-        if (bestButton != null) {
-            tap(bestButton.first, bestButton.second)
+        // 2. Если смена уже активна — ждём
+        if (shiftScanner.isWorking(root)) return
+
+        // 3. Иначе выбираем самую выгодную доступную смену
+        val bestShift = shiftScanner.findBestAvailableShiftButton(root)
+        if (bestShift != null) {
+            tap(bestShift.x, bestShift.y)
+            lastTapAtMs = System.currentTimeMillis()
         }
     }
 
